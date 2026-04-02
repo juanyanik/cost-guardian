@@ -1,0 +1,137 @@
+# helm/cost-guardian/values.yaml
+#
+# Default values for the Cost Guardian Helm chart.
+# Override these with --set flags or a custom values file:
+#
+#   helm install cost-guardian cost-guardian/cost-guardian \
+#     --set operator.dryRun=false \
+#     --set operator.cloudProvider=aws \
+#     -f my-values.yaml
+
+# ── Operator configuration ────────────────────────────────────────────────────
+operator:
+  # Dry-run: the operator will log what it WOULD do but won't change anything.
+  # Highly recommended for the first 48 hours — review findings in the status
+  # of each WorkloadPolicy before enabling enforcement.
+  dryRun: true
+
+  # How often to re-evaluate all WorkloadPolicies even without a triggering event.
+  # Lower values = more responsive, but more API server load.
+  # Default: 5 minutes
+  reconcileIntervalSeconds: 300
+
+  # Minimum hours of Metrics Server history needed before making recommendations.
+  # Set this to at least 48 hours to capture weekend vs. weekday patterns.
+  minObservationHours: 48
+
+  # Cloud provider for cost pricing lookups: aws | gcp | azure
+  cloudProvider: aws
+
+  aws:
+    region: us-east-1
+    # IRSA role ARN — needs pricing:GetProducts permission.
+    # The ServiceAccount is annotated with this value automatically.
+    irsaRoleArn: ""
+
+  gcp:
+    # GCP project ID for billing API calls (uses Workload Identity).
+    projectId: ""
+
+  slack:
+    enabled: false
+    # Reference to a Kubernetes Secret containing the Slack webhook URL.
+    # Create it with:
+    #   kubectl create secret generic cost-guardian-slack \
+    #     --from-literal=webhook-url=https://hooks.slack.com/...
+    webhookSecretRef:
+      name: cost-guardian-slack
+      key: webhook-url
+    # Default channel for weekly digests.
+    defaultChannel: "#platform-costs"
+    # Weekly digest cron (UTC). Default: Monday 9am UTC.
+    weeklyDigestCron: "0 9 * * 1"
+
+# ── Image ─────────────────────────────────────────────────────────────────────
+image:
+  repository: ghcr.io/youruser/cost-guardian
+  # Defaults to the chart's appVersion (set in Chart.yaml).
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# ── Replica count ─────────────────────────────────────────────────────────────
+# Keep at 1 unless you specifically need HA — leader election handles failover.
+replicaCount: 1
+
+# ── Resource limits ───────────────────────────────────────────────────────────
+# The operator itself is lightweight; these limits are conservative.
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+# ── Scheduling ────────────────────────────────────────────────────────────────
+# Prefer running on system/infra nodes, not application nodes.
+nodeSelector:
+  kubernetes.io/os: linux
+
+tolerations: []
+
+affinity: {}
+
+# ── Metrics ───────────────────────────────────────────────────────────────────
+metrics:
+  enabled: true
+  port: 8080
+  # Create a ServiceMonitor for prometheus-operator (kube-prometheus-stack).
+  # Requires the prometheus.io CRDs to be installed.
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    namespace: monitoring
+    additionalLabels:
+      # Match your Prometheus instance's serviceMonitorSelector labels.
+      release: kube-prometheus-stack
+
+# ── Pod settings ─────────────────────────────────────────────────────────────
+podAnnotations:
+  # Re-deploy when the Slack secret changes (Reloader pattern).
+  secret.reloader.stakater.com/reload: "cost-guardian-slack"
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: true
+
+# ── Service ───────────────────────────────────────────────────────────────────
+service:
+  type: ClusterIP
+  port: 8080
+
+# ── Logging ───────────────────────────────────────────────────────────────────
+log:
+  # json for structured logging (recommended in production),
+  # console for human-readable development output.
+  format: json
+  level: info
+
+# ── Name overrides ────────────────────────────────────────────────────────────
+nameOverride: ""
+fullnameOverride: ""
+
+# ── ServiceAccount ────────────────────────────────────────────────────────────
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""

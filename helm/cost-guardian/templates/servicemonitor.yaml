@@ -1,0 +1,45 @@
+{{/*
+helm/cost-guardian/templates/servicemonitor.yaml
+
+Creates a ServiceMonitor so prometheus-operator (kube-prometheus-stack) automatically
+discovers and scrapes the Cost Guardian metrics endpoint.
+
+Only rendered when metrics.serviceMonitor.enabled=true AND the prometheus-operator
+CRDs are installed. If you don't have prometheus-operator, set enabled=false and
+use the prometheus.io/* annotations on the Service instead.
+*/}}
+{{- if and .Values.metrics.enabled .Values.metrics.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "cost-guardian.fullname" . }}
+  # ServiceMonitors are typically in the monitoring namespace, but must be
+  # discoverable by the Prometheus instance. Match the namespace selector on
+  # your Prometheus CR if you change this.
+  namespace: {{ .Values.metrics.serviceMonitor.namespace | default .Release.Namespace }}
+  labels:
+    {{- include "cost-guardian.labels" . | nindent 4 }}
+    {{- with .Values.metrics.serviceMonitor.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "cost-guardian.selectorLabels" . | nindent 6 }}
+  # Must match the namespace where the Service lives.
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace }}
+  endpoints:
+    - port: metrics
+      interval: {{ .Values.metrics.serviceMonitor.interval | default "30s" }}
+      path: /metrics
+      scheme: http
+      # Add a relabeling rule to include the operator namespace and name
+      # as labels on every metric — useful for multi-cluster setups.
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: operator_namespace
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: operator_pod
+{{- end }}

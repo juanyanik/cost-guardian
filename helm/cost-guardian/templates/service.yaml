@@ -1,0 +1,37 @@
+{{/*
+helm/cost-guardian/templates/service.yaml
+
+Exposes the operator's metrics and health probe ports as a ClusterIP Service.
+The metrics port is what Prometheus scrapes; the healthz port is for liveness probes.
+
+A Service is required even for ClusterIP so that:
+  1. Prometheus ServiceMonitor can target it via selector
+  2. The port name "metrics" is stable across pod restarts
+*/}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cost-guardian.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cost-guardian.labels" . | nindent 4 }}
+  annotations:
+    # Prometheus scrape annotations for clusters without prometheus-operator.
+    # If you're using ServiceMonitor (metrics.serviceMonitor.enabled=true),
+    # these annotations are redundant but harmless.
+    prometheus.io/scrape: "true"
+    prometheus.io/port: {{ .Values.metrics.port | quote }}
+    prometheus.io/path: "/metrics"
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "cost-guardian.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: metrics
+      port: {{ .Values.service.port }}
+      targetPort: metrics
+      protocol: TCP
+    - name: healthz
+      port: 8081
+      targetPort: healthz
+      protocol: TCP

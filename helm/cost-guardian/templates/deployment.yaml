@@ -1,0 +1,125 @@
+{{/*
+helm/cost-guardian/templates/deployment.yaml
+
+Deploys the Cost Guardian operator.
+Uses a Deployment (not a DaemonSet) because:
+  1. Only one active instance is needed at a time (leader election handles HA).
+  2. We want Kubernetes to manage restarts and rolling updates.
+*/}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cost-guardian.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cost-guardian.labels" . | nindent 4 }}
+spec:
+  # Keep at 1 — leader election makes running >1 replicas safe for HA,
+  # but the second pod will just sit idle until the leader fails.
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "cost-guardian.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        # Force a rollout when the operator config changes.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "cost-guardian.selectorLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "cost-guardian.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+
+      containers:
+        - name: manager
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          args:
+            - --metrics-bind-address=:{{ .Values.metrics.port }}
+            - --health-probe-bind-address=:8081
+            - --leader-elect=true
+            - --dry-run={{ .Values.operator.dryRun }}
+            - --cloud-provider={{ .Values.operator.cloudProvider }}
+            - --reconcile-interval={{ .Values.operator.reconcileIntervalSeconds }}s
+            - --min-observation-hours={{ .Values.operator.minObservationHours }}
+            - --log-level={{ .Values.log.level }}
+
+          env:
+            {{- if .Values.operator.slack.enabled }}
+            - name: SLACK_WEBHOOK_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.operator.slack.webhookSecretRef.name }}
+                  key: {{ .Values.operator.slack.webhookSecretRef.key }}
+                  optional: true
+            - name: SLACK_DEFAULT_CHANNEL
+              value: {{ .Values.operator.slack.defaultChannel | quote }}
+            {{- end }}
+            - name: OPERATOR_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+              protocol: TCP
+            - name: healthz
+              containerPort: 8081
+              protocol: TCP
+
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8081
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            failureThreshold: 3
+
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8081
+            initialDelaySeconds: 5
+            periodSeconds: 10
+
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+
+          volumeMounts:
+            # operator writes nothing to disk, but some libraries need /tmp
+            - name: tmp
+              mountPath: /tmp
+
+      volumes:
+        - name: tmp
+          emptyDir: {}
+
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+      # Prefer spreading across AZs for resilience.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "cost-guardian.selectorLabels" . | nindent 14 }}

@@ -1,0 +1,117 @@
+# manifests/rbac/rbac.yaml
+#
+# Minimal RBAC for the Cost Guardian operator.
+#
+# Principle of least privilege:
+#   - The operator only needs to READ pods and pod metrics
+#   - It needs UPDATE/PATCH on Deployments and StatefulSets to enforce rightsizing
+#   - It needs full control over its own CRD (WorkloadPolicy)
+#   - It does NOT need cluster-admin or access to Secrets/ConfigMaps
+#
+# The ServiceAccount is annotated for IRSA (AWS) — set the correct role ARN
+# in values.yaml (operator.aws.irsaRoleArn) and Helm will render it here.
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cost-guardian
+  namespace: cost-guardian
+  labels:
+    app: cost-guardian
+  annotations:
+    # AWS IRSA: the operator assumes this role for Pricing API access.
+    # The role needs only: pricing:GetProducts
+    eks.amazonaws.com/role-arn: "{{ .Values.operator.aws.irsaRoleArn }}"
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cost-guardian
+  labels:
+    app: cost-guardian
+rules:
+  # Read Deployments and StatefulSets to analyze their resource requests
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get", "list", "watch"]
+
+  # Patch Deployments/StatefulSets in enforce mode (rightsizing + schedule scaling)
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["update", "patch"]
+
+  # Read pods to correlate with metrics
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+
+  # Emit Kubernetes events for audit trail
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+
+  # Read pod metrics from the Metrics Server
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+
+  # Full control over our own CRD instances
+  - apiGroups: ["costguardian.io"]
+    resources: ["workloadpolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  # Update status subresource without touching spec (avoids reconcile loops)
+  - apiGroups: ["costguardian.io"]
+    resources: ["workloadpolicies/status"]
+    verbs: ["get", "update", "patch"]
+
+  # Update finalizers (needed for graceful deletion)
+  - apiGroups: ["costguardian.io"]
+    resources: ["workloadpolicies/finalizers"]
+    verbs: ["update"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cost-guardian
+  labels:
+    app: cost-guardian
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cost-guardian
+subjects:
+  - kind: ServiceAccount
+    name: cost-guardian
+    namespace: cost-guardian
+
+---
+# Leader election requires a Role (not ClusterRole) for the lease resource.
+# This is scoped to the operator's own namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cost-guardian-leader-election
+  namespace: cost-guardian
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cost-guardian-leader-election
+  namespace: cost-guardian
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: cost-guardian-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: cost-guardian
+    namespace: cost-guardian

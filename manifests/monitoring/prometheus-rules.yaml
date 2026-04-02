@@ -1,0 +1,80 @@
+# manifests/monitoring/prometheus-rules.yaml
+#
+# Prometheus alerting rules for Cost Guardian.
+# Requires prometheus-operator (kube-prometheus-stack) to be installed.
+# Apply with: kubectl apply -f manifests/monitoring/prometheus-rules.yaml
+
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cost-guardian-alerts
+  namespace: monitoring
+  labels:
+    # Must match your Prometheus instance's ruleSelector labels.
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: cost-guardian.waste
+      interval: 5m
+      rules:
+        # Alert when a single workload's projected monthly cost exceeds $500.
+        - alert: WorkloadHighMonthlyCost
+          expr: costguardian_workload_monthly_cost_usd > 500
+          for: 10m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "High monthly cost detected for {{ $labels.deployment }}"
+            description: >
+              Workload {{ $labels.namespace }}/{{ $labels.deployment }}
+              has a projected monthly cost of ${{ $value | humanize }}.
+              Review its WorkloadPolicy and consider enabling enforce mode.
+            runbook_url: "https://github.com/youruser/k8s-cost-guardian/blob/main/docs/runbook.md"
+
+        # Alert when total cluster waste exceeds $2,000/month.
+        - alert: ClusterHighTotalWaste
+          expr: costguardian_cluster_total_waste_usd > 2000
+          for: 30m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "Total cluster waste exceeds $2,000/month"
+            description: >
+              Cost Guardian estimates ${{ $value | humanize }}/month in
+              wasted resources across all monitored workloads.
+              Review the Grafana dashboard for top offenders.
+
+    - name: cost-guardian.operator
+      rules:
+        # Alert if the operator hasn't reconciled in the last 15 minutes.
+        # This likely means the operator is down or stuck.
+        - alert: CostGuardianReconcileStalled
+          expr: |
+            (time() - max(costguardian_reconcile_duration_seconds_created)) > 900
+          for: 5m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "Cost Guardian operator has not reconciled in 15 minutes"
+            description: >
+              The Cost Guardian operator may be down or stuck.
+              Check the operator pod logs: kubectl logs -n cost-guardian -l app=cost-guardian
+
+        # Alert if reconcile loops are taking more than 30 seconds.
+        - alert: CostGuardianSlowReconcile
+          expr: |
+            histogram_quantile(0.99,
+              rate(costguardian_reconcile_duration_seconds_bucket[5m])
+            ) > 30
+          for: 10m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "Cost Guardian reconcile P99 > 30s"
+            description: >
+              The P99 reconcile duration is {{ $value | humanizeDuration }}.
+              This may indicate Metrics Server slowness or API server throttling.

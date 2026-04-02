@@ -1,0 +1,8 @@
+# terraform/environments/dev/terraform.tfvars.example
+#
+# Copy and fill in before running terraform:
+#   cp terraform.tfvars.example terraform.tfvars
+
+aws_region            = "us-east-1"
+kubernetes_version    = "1.29"
+cost_guardian_version = "0.3.0"

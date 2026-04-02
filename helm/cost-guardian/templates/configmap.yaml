@@ -1,0 +1,31 @@
+{{/*
+helm/cost-guardian/templates/configmap.yaml
+
+Stores non-secret operator configuration as a ConfigMap.
+Secrets (Slack webhook URL) are mounted separately from a Kubernetes Secret.
+
+The deployment template computes a checksum of this ConfigMap and stores it
+as a pod annotation — so changing any config value here automatically triggers
+a rolling restart of the operator pod.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "cost-guardian.fullname" . }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cost-guardian.labels" . | nindent 4 }}
+data:
+  # These values are informational — the operator reads them from CLI flags,
+  # not from this ConfigMap directly. The ConfigMap exists so the deployment
+  # checksum annotation triggers a rollout when config changes.
+  dry-run: {{ .Values.operator.dryRun | quote }}
+  cloud-provider: {{ .Values.operator.cloudProvider | quote }}
+  reconcile-interval-seconds: {{ .Values.operator.reconcileIntervalSeconds | quote }}
+  min-observation-hours: {{ .Values.operator.minObservationHours | quote }}
+  log-level: {{ .Values.log.level | quote }}
+  log-format: {{ .Values.log.format | quote }}
+  {{- if .Values.operator.slack.enabled }}
+  slack-channel: {{ .Values.operator.slack.defaultChannel | quote }}
+  slack-weekly-digest-cron: {{ .Values.operator.slack.weeklyDigestCron | quote }}
+  {{- end }}

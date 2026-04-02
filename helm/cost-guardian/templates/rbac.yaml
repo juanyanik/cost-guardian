@@ -1,0 +1,109 @@
+{{/*
+helm/cost-guardian/templates/rbac.yaml
+
+Minimal RBAC for the Cost Guardian operator.
+Principle of least privilege — the operator only gets what it needs:
+  - Read access to Deployments, StatefulSets, Pods, and their metrics
+  - Patch access to Deployments/StatefulSets for rightsizing enforcement
+  - Full control over its own CRD (WorkloadPolicy)
+  - A Role (not ClusterRole) for leader election Lease objects
+*/}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "cost-guardian.fullname" . }}
+  labels:
+    {{- include "cost-guardian.labels" . | nindent 4 }}
+rules:
+  # Read Deployments and StatefulSets to analyze resource requests
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get", "list", "watch"]
+
+  # Patch Deployments/StatefulSets in enforce mode
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["update", "patch"]
+
+  # Read pods to correlate with metrics
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+
+  # Emit Kubernetes Events for audit trail (visible in `kubectl describe`)
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+
+  # Fetch live resource usage from the Metrics Server
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+
+  # Full control over WorkloadPolicy objects
+  - apiGroups: ["costguardian.io"]
+    resources: ["workloadpolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  # Update status subresource without touching spec (prevents reconcile loop storms)
+  - apiGroups: ["costguardian.io"]
+    resources: ["workloadpolicies/status"]
+    verbs: ["get", "update", "patch"]
+
+  # Update finalizers for graceful deletion
+  - apiGroups: ["costguardian.io"]
+    resources: ["workloadpolicies/finalizers"]
+    verbs: ["update"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "cost-guardian.fullname" . }}
+  labels:
+    {{- include "cost-guardian.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "cost-guardian.fullname" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "cost-guardian.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+
+---
+# Leader election requires a namespaced Role for the Lease resource.
+# Scoped to the operator's own namespace — not cluster-wide.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "cost-guardian.fullname" . }}-leader-election
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cost-guardian.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Also need ConfigMaps for legacy leader election (controller-runtime fallback)
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "cost-guardian.fullname" . }}-leader-election
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cost-guardian.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "cost-guardian.fullname" . }}-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "cost-guardian.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}

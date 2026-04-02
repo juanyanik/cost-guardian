@@ -1,0 +1,20 @@
+# terraform/environments/prod/terraform.tfvars.example
+#
+# Copy this file to terraform.tfvars and fill in your values.
+# terraform.tfvars is gitignored — never commit it with real values.
+#
+#   cp terraform.tfvars.example terraform.tfvars
+#   # edit terraform.tfvars
+#   terraform plan
+
+aws_region            = "us-east-1"
+kubernetes_version    = "1.29"
+cost_guardian_version = "0.3.0"
+
+# Restrict the EKS public API endpoint to your VPN and CI/CD IP ranges.
+# Find your CI IP ranges at: https://api.github.com/meta (look for "actions")
+allowed_cidr_blocks = [
+  "203.0.113.0/24",   # Corporate VPN
+  "198.51.100.5/32",  # Office static IP
+  # Add GitHub Actions IP ranges here if you apply from CI
+]

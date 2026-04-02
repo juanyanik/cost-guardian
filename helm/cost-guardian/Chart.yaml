@@ -1,0 +1,24 @@
+apiVersion: v2
+name: cost-guardian
+description: |
+  A Kubernetes operator that analyzes cluster resource usage, identifies waste,
+  and enforces cost-optimization policies — automatically.
+type: application
+version: 0.3.0
+appVersion: "0.3.0"
+keywords:
+  - kubernetes
+  - cost-optimization
+  - finops
+  - resource-management
+  - operator
+home: https://github.com/youruser/k8s-cost-guardian
+sources:
+  - https://github.com/youruser/k8s-cost-guardian
+maintainers:
+  - name: yourname
+    email: you@example.com
+icon: https://raw.githubusercontent.com/youruser/k8s-cost-guardian/main/docs/logo.png
+annotations:
+  artifacthub.io/license: MIT
+  artifacthub.io/category: monitoring-logging

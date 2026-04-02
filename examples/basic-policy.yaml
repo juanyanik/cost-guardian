@@ -1,0 +1,96 @@
+# examples/basic-policy.yaml
+#
+# A starter WorkloadPolicy in recommend-only mode.
+# Apply this first, wait 48 hours, then check:
+#
+#   kubectl describe workloadpolicy team-backend -n production
+#
+# Review the .status.findings before switching to enforce mode.
+
+---
+# Basic policy for a backend team: recommendations only, no auto-scaling.
+apiVersion: costguardian.io/v1alpha1
+kind: WorkloadPolicy
+metadata:
+  name: team-backend
+  namespace: production
+  labels:
+    managed-by: cost-guardian
+spec:
+  selector:
+    matchLabels:
+      team: backend
+
+  rightsizing:
+    mode: recommend       # Safe starting point — no changes made
+    cpuHeadroomPercent: 20
+    memoryHeadroomPercent: 30
+    minObservationHours: 48
+
+  budgetAlert:
+    monthlyUSDLimit: 1000
+    slackChannel: "#backend-platform"
+
+---
+# Policy for the data team with aggressive schedule-based scaling.
+# Scales data-processing jobs to 0 on weekends and overnight.
+apiVersion: costguardian.io/v1alpha1
+kind: WorkloadPolicy
+metadata:
+  name: team-data-scheduled
+  namespace: data
+  labels:
+    managed-by: cost-guardian
+spec:
+  selector:
+    matchLabels:
+      team: data
+      cost-guardian/schedule: "enabled"
+
+  scheduleScaling:
+    enabled: true
+    # Scale down weekdays at 7pm EST, scale up at 8am EST.
+    scaleDownCron: "0 0 * * 2-6"    # Tue-Sat 00:00 UTC = Mon-Fri 8pm EST
+    scaleUpCron:   "0 13 * * 1-5"   # Mon-Fri 13:00 UTC = 8am EST
+    timezone: "America/New_York"
+
+  rightsizing:
+    mode: recommend
+    cpuHeadroomPercent: 25
+    memoryHeadroomPercent: 40   # Data jobs tend to have spiky memory
+
+  budgetAlert:
+    monthlyUSDLimit: 2000
+    slackChannel: "#data-platform"
+
+---
+# Enforcing policy for a mature, well-understood staging environment.
+# Right-sizes resource requests automatically.
+apiVersion: costguardian.io/v1alpha1
+kind: WorkloadPolicy
+metadata:
+  name: staging-enforce
+  namespace: staging
+  labels:
+    managed-by: cost-guardian
+spec:
+  selector:
+    matchLabels:
+      environment: staging
+
+  scheduleScaling:
+    enabled: true
+    # Staging is completely off on weekends.
+    scaleDownCron: "0 20 * * 5"   # Friday 8pm UTC
+    scaleUpCron:   "0 7  * * 1"   # Monday 7am UTC
+    timezone: "UTC"
+
+  rightsizing:
+    mode: enforce     # Will patch Deployments automatically
+    cpuHeadroomPercent: 15
+    memoryHeadroomPercent: 25
+    minObservationHours: 72   # 3 days of data before acting
+
+  budgetAlert:
+    monthlyUSDLimit: 300
+    slackChannel: "#platform-staging"

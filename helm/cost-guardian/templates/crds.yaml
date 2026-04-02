@@ -1,0 +1,198 @@
+{{/*
+helm/cost-guardian/templates/crds.yaml
+
+Embeds the WorkloadPolicy CRD directly in the Helm chart so a single
+`helm install` is all that's needed — no separate `kubectl apply -f manifests/crds/`.
+
+Note on CRD lifecycle:
+  Helm installs CRDs on first install but does NOT upgrade or delete them on
+  `helm upgrade` / `helm uninstall` by default. This is intentional — deleting
+  a CRD deletes all WorkloadPolicy objects in the cluster, which is destructive.
+  To upgrade CRDs manually: kubectl apply -f manifests/crds/workloadpolicy.yaml
+
+If you want Helm to manage CRD upgrades, move this file to the chart's `crds/`
+directory (note: resources in `crds/` are never deleted on uninstall either).
+*/}}
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: workloadpolicies.costguardian.io
+  labels:
+    {{- include "cost-guardian.labels" . | nindent 4 }}
+  annotations:
+    # Prevent accidental deletion during helm uninstall.
+    helm.sh/resource-policy: keep
+    controller-gen.kubebuilder.io/version: v0.14.0
+spec:
+  group: costguardian.io
+  names:
+    kind: WorkloadPolicy
+    listKind: WorkloadPolicyList
+    plural: workloadpolicies
+    singular: workloadpolicy
+    shortNames:
+      - wp
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Mode
+          type: string
+          jsonPath: .spec.rightsizing.mode
+        - name: Monthly Cost
+          type: number
+          jsonPath: .status.totalMonthlyCostUSD
+          format: float
+        - name: Schedule
+          type: boolean
+          jsonPath: .spec.scheduleScaling.enabled
+        - name: Last Evaluated
+          type: date
+          jsonPath: .status.lastEvaluationTime
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: WorkloadPolicy defines how Cost Guardian manages a set of workloads.
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              required: [selector]
+              properties:
+                selector:
+                  type: object
+                  properties:
+                    matchLabels:
+                      type: object
+                      additionalProperties:
+                        type: string
+                    matchExpressions:
+                      type: array
+                      items:
+                        type: object
+                        required: [key, operator]
+                        properties:
+                          key:
+                            type: string
+                          operator:
+                            type: string
+                            enum: [In, NotIn, Exists, DoesNotExist]
+                          values:
+                            type: array
+                            items:
+                              type: string
+                scheduleScaling:
+                  type: object
+                  properties:
+                    enabled:
+                      type: boolean
+                      default: false
+                    scaleDownCron:
+                      type: string
+                    scaleUpCron:
+                      type: string
+                    timezone:
+                      type: string
+                      default: "UTC"
+                rightsizing:
+                  type: object
+                  properties:
+                    mode:
+                      type: string
+                      enum: [recommend, enforce]
+                      default: recommend
+                    cpuHeadroomPercent:
+                      type: integer
+                      minimum: 0
+                      maximum: 200
+                      default: 20
+                    memoryHeadroomPercent:
+                      type: integer
+                      minimum: 0
+                      maximum: 200
+                      default: 30
+                    minObservationHours:
+                      type: integer
+                      minimum: 1
+                      default: 48
+                budgetAlert:
+                  type: object
+                  properties:
+                    monthlyUSDLimit:
+                      type: number
+                      minimum: 0
+                    slackChannel:
+                      type: string
+            status:
+              type: object
+              properties:
+                lastEvaluationTime:
+                  type: string
+                  format: date-time
+                totalMonthlyCostUSD:
+                  type: number
+                totalWastedCPU:
+                  type: string
+                totalWastedMemory:
+                  type: string
+                findings:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      workloadName:
+                        type: string
+                      workloadKind:
+                        type: string
+                      actualCPUCores:
+                        type: number
+                      actualMemoryGB:
+                        type: number
+                      requestedCPU:
+                        type: string
+                      requestedMemory:
+                        type: string
+                      wastedCPU:
+                        type: string
+                      wastedMemory:
+                        type: string
+                      recommendedCPU:
+                        type: string
+                      recommendedMemory:
+                        type: string
+                      projectedMonthlyCostUSD:
+                        type: number
+                      lastUpdated:
+                        type: string
+                        format: date-time
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    required: [type, status]
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                      reason:
+                        type: string
+                      message:
+                        type: string
+                      lastTransitionTime:
+                        type: string
+                        format: date-time
+                      observedGeneration:
+                        type: integer

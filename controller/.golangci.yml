@@ -1,0 +1,63 @@
+# controller/.golangci.yml
+#
+# golangci-lint configuration.
+# Run locally with: cd controller && golangci-lint run
+# Docs: https://golangci-lint.run/usage/configuration/
+
+run:
+  timeout: 5m
+  # Lint the entire module.
+  modules-download-mode: readonly
+
+linters:
+  enable:
+    - gofmt          # Standard Go formatting
+    - govet          # Correctness checks (shadowing, printf args, etc.)
+    - errcheck       # Ensure errors are handled
+    - staticcheck    # Advanced static analysis
+    - gosimple       # Suggest simpler code
+    - ineffassign    # Detect ineffectual assignments
+    - unused         # Find unused code
+    - misspell       # Catch typos in comments and strings
+    - godot          # Comments should end with a period
+    - gocritic       # Additional style checks
+    - revive         # Configurable linter (superset of golint)
+    - wrapcheck      # Ensure errors from external packages are wrapped
+    - exhaustive     # Check exhaustive enum switches
+    - noctx          # Ensure HTTP requests use context
+    - bodyclose      # Ensure HTTP response bodies are closed
+    - exportloopref  # Detect loop variable capture bugs
+
+linters-settings:
+  errcheck:
+    # Check for unchecked errors in type assertions.
+    check-type-assertions: true
+
+  govet:
+    enable:
+      - shadow   # Detect variable shadowing
+
+  revive:
+    rules:
+      - name: exported
+        severity: warning
+        arguments:
+          - checkPrivateReceivers
+          - sayRepetitiveInsteadOfStutters
+
+  wrapcheck:
+    ignoreSigs:
+      # controller-runtime errors don't need wrapping at the top level.
+      - "ctrl.Result"
+
+issues:
+  # Don't fail on generated code.
+  exclude-rules:
+    - path: "_test.go"
+      linters:
+        - wrapcheck    # Test files don't need to wrap errors
+        - exhaustive   # Test files often use partial switches
+
+  # Maximum issues per linter.
+  max-issues-per-linter: 50
+  max-same-issues: 5

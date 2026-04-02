@@ -1,0 +1,34 @@
+# Binaries
+controller/bin/
+controller/manager
+
+# Test output
+controller/coverage.out
+controller/coverage.html
+
+# Terraform state (never commit these)
+terraform/**/.terraform/
+terraform/**/terraform.tfstate
+terraform/**/terraform.tfstate.backup
+terraform/**/.terraform.lock.hcl
+*.tfvars
+!*.tfvars.example
+
+# Helm chart archives
+*.tgz
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Local kind config
+/tmp/kind-config.yaml
+
+# Build tools
+/bin/
